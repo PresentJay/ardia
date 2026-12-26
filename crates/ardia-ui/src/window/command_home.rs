@@ -197,6 +197,28 @@ pub fn opens_its_own_window(command: Command) -> bool {
     )
 }
 
+pub fn acts_on_the_front_window(command: Command) -> bool {
+    use Command::*;
+    matches!(
+        command,
+        Undo | Redo
+            | Cut
+            | Copy
+            | Paste
+            | PasteAndMatchStyle
+            | SelectAll
+            | CloseWindow
+            | ToggleFullScreen
+            | Minimize
+            | Zoom
+            | Hide
+            | HideOthers
+            | ShowAll
+            | FocusNextPane
+            | FocusPreviousPane
+    )
+}
+
 pub fn id_opens_its_own_window(id: &str) -> bool {
     Command::parse_id(id).is_some_and(|(command, _)| opens_its_own_window(command))
 }
@@ -207,4 +229,43 @@ pub fn home_of(id: &str) -> Option<CommandHome> {
 
 pub fn home_of_on(platform: ardia_state::platform::Platform, id: &str) -> Option<CommandHome> {
     Command::parse_id(id).map(|(command, _)| home_on(platform, command))
+}
+
+pub fn runs_without_a_window(command: Command) -> bool {
+    use Command::*;
+    let spec = command.spec();
+    if spec.toggles.is_some() || spec.chooses.is_some() {
+        return true;
+    }
+    matches!(
+        command,
+        NewWindow
+            | NewIncognitoWindow
+            | NewLittleArdia
+            | SearchWithLittleArdia
+            | ToggleOpenLinksInLittleArdia
+            | ReopenClosedTab
+            | ReopenClosedWindow
+            | RestoreClosed
+            | ToggleSidebarSide
+            | OpenSettings
+            | OpenFile
+            | ImportBrowserData
+            | ShowOnboarding
+            | PluginInspector
+            | CopyDiagnostics
+            | CopyLastFreeze
+            | VideoTour
+            | ReleaseNotes
+            | ReportProblem
+            | MinimizeAll
+            | ArrangeInFront
+            | Quit
+    )
+}
+
+pub fn id_runs_without_a_window(id: &str) -> bool {
+    Command::parse_id(id).is_some_and(|(command, choice)| {
+        runs_without_a_window(command) && (choice.is_some() || command.spec().chooses.is_none())
+    })
 }

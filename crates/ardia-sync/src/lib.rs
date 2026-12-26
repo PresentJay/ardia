@@ -37,6 +37,8 @@ mod cycle_crash_tests;
 #[cfg(test)]
 mod growth_invariants;
 #[cfg(test)]
+mod idle_pages_tests;
+#[cfg(test)]
 mod join_claims_tests;
 #[cfg(test)]
 mod main_handshake_tests;
@@ -1867,13 +1869,12 @@ impl SyncEngine {
                 && !self.quitting.load(Ordering::Acquire)
                 && cx.type_synced("extensions", &profile)
             {
-                let visible = inner
-                    .scopes
-                    .get(&scope)
-                    .map(|s| s.visible(adapters::extensions::EXTENSION))
-                    .unwrap_or_default();
-                adapters::extensions::reconcile(&cx, &profile, &visible);
-                view.refresh();
+                let state = inner.scopes.get(&scope);
+                if let Some(state) = state.filter(|state| !state.waits_for_lost_files()) {
+                    let visible = state.visible(adapters::extensions::EXTENSION);
+                    adapters::extensions::reconcile(&cx, &profile, &visible);
+                    view.refresh();
+                }
             }
             if retire {
                 let mut doc = inner.doc.lock();

@@ -17,6 +17,7 @@
 #include "ardia/desktop/ac_desktop_engine_ops.h"
 #include "ardia/desktop/ac_desktop_extension_view_policy.h"
 #include "ardia/desktop/ac_desktop_ruleset_hold.h"
+#include "ardia/desktop/ac_desktop_swipe_back.h"
 #include "ardia/desktop/ac_desktop_tab_calls.h"
 #include "ardia/linux/ac_linux_extensions.h"
 #include "ardia/win/autoplay.h"
@@ -572,6 +573,11 @@ void HostNotesOfferInserted() {
   Host::Get()->OfferInserted();
 }
 
+bool HostRunsExtensionShortcut(const views::FocusManager* focus,
+                               const ui::Accelerator& accelerator) {
+  return Host::Get()->RunExtensionShortcut(focus, accelerator);
+}
+
 void CALLBACK MoveLoopStarting(HWINEVENTHOOK hook,
                                DWORD event,
                                HWND window,
@@ -597,9 +603,14 @@ void Host::Start() {
         Emit("bridge", std::move(event));
       }),
       ProfileDisplayNames());
+  ardia::desktop::InstallDesktopExtensionSidePanel(
+      base::BindRepeating([](base::DictValue event) {
+        Emit("bridge", std::move(event));
+      }));
   g_ardia_win_prompt_window = &PromptWindow;
   g_ardia_win_open_as_offer = &HostOpensAsOffer;
   g_ardia_win_offer_inserted = &HostNotesOfferInserted;
+  g_ardia_win_dispatch_reserved_shortcut = &HostRunsExtensionShortcut;
   move_loop_hook_ = ::SetWinEventHook(
       EVENT_SYSTEM_MOVESIZESTART, EVENT_SYSTEM_MOVESIZESTART, CURRENT_MODULE(),
       &MoveLoopStarting, ::GetCurrentProcessId(), ::GetCurrentThreadId(),
@@ -639,6 +650,7 @@ void Host::Start() {
   InstallHostedPageMenus();
   InstallAutoplayPolicy();
   ardia::desktop::InstallDesktopNavigationHold();
+  ardia::desktop::InstallDesktopSwipeBack(base::BindRepeating(&AskQuestion));
   StartRendererEfficiency();
   browsers_observation_.Observe(GlobalBrowserCollection::GetInstance());
 }
@@ -649,7 +661,9 @@ void Host::Stop() {
     move_loop_hook_ = nullptr;
   }
   g_ardia_linux_unhandled_key = nullptr;
+  g_ardia_win_dispatch_reserved_shortcut = nullptr;
   ardia::desktop::UninstallDesktopExtensionInstallPrompt();
+  ardia::desktop::UninstallDesktopExtensionSidePanel();
   while (!parents_.empty()) {
     UnwatchParent(*parents_.begin());
   }
@@ -658,6 +672,30 @@ void Host::Stop() {
   attached_windows_.clear();
   attach_generation_.clear();
   automation_parents_.clear();
+}
+
+bool Host::RunExtensionShortcut(const views::FocusManager* focus,
+                                const ui::Accelerator& accelerator) {
+  for (auto& [browser, hosted] : hosted_) {
+    ui::BaseWindow* window = browser->GetWindow();
+    const views::Widget* page =
+        window ? views::Widget::GetWidgetForNativeWindow(
+                     window->GetNativeWindow())
+               : nullptr;
+    if (!page || page->GetFocusManager() != focus) {
+      continue;
+    }
+    if (hosted.shown.empty() || !hosted.parent ||
+        !::IsWindowEnabled(hosted.parent)) {
+      return false;
+    }
+    if (!hosted.extension_shortcuts) {
+      hosted.extension_shortcuts =
+          std::make_unique<ExtensionActionShortcuts>(browser);
+    }
+    return hosted.extension_shortcuts->Run(accelerator, hosted.shown);
+  }
+  return false;
 }
 
 void Host::AttachWindow(HWND window) {
@@ -1703,7 +1741,7 @@ Browser* Host::NewPage(HWND parent, Profile* profile) {
   Hosted hosted;
   hosted.parent = parent;
   hosted.profile = profile;
-  hosted_[browser] = hosted;
+  hosted_[browser] = std::move(hosted);
   WatchParent(parent);
   Adopt(browser);
   return browser;
