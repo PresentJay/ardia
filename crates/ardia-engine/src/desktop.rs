@@ -1366,6 +1366,7 @@ impl DesktopShared {
             wants_window: flag("window"),
             popup: rect_of(payload.get("popup")),
             click: OfferClick::told(flag("fromClick"), flag("mouseClick")),
+            user_gesture: flag("userGesture"),
             target_window,
             before,
         };
@@ -3308,6 +3309,10 @@ impl<T: DesktopTransport> BrowserEngine for DesktopEngine<T> {
         self.extension_tab_query(tab, "sidePanelUrl", json!({ "extensionId": extension_id }))
     }
 
+    fn run_extension_shortcut(&self, tab: EngineTabId, key: PressedKey) -> EngineResult<bool> {
+        self.extension_shortcut_op(tab, key)
+    }
+
     fn resolve_password_prompt(
         &self,
         tab: EngineTabId,
@@ -4253,6 +4258,7 @@ mod tests {
                     done: Vec::new(),
                     active: Some(second),
                     pinned: 1,
+                    size: Some((1504, 816)),
                 },
             )
             .unwrap();
@@ -4266,6 +4272,7 @@ mod tests {
                     done: vec!["r1".into(), "r2".into()],
                     active: None,
                     pinned: 0,
+                    size: None,
                 },
             )
             .unwrap();
@@ -4285,7 +4292,7 @@ mod tests {
             window_ops(&host),
             vec![
                 (
-                    json!({ "op": "extensionWindow", "tabs": [key_of(&engine, second), key_of(&engine, first)], "focused": true, "state": "maximized", "active": key_of(&engine, second), "pinned": 1 }),
+                    json!({ "op": "extensionWindow", "tabs": [key_of(&engine, second), key_of(&engine, first)], "focused": true, "state": "maximized", "active": key_of(&engine, second), "pinned": 1, "widthDip": 1504, "heightDip": 816 }),
                     0x5000
                 ),
                 (
@@ -4338,12 +4345,12 @@ mod tests {
         send(
             &host,
             "extensionCreateWindow",
-            json!({ "request": "c1", "tabs": [], "urls": ["https://x.test/"], "focused": false, "state": "maximized", "type": "popup", "profile": "", "incognito": false }),
+            json!({ "request": "c1", "tabs": [], "urls": ["https://x.test/"], "focused": false, "state": "normal", "type": "popup", "bounds": { "x": -20, "y": 200, "width": 420, "height": 360 }, "display": "65537", "profile": "", "incognito": false }),
         );
         send(
             &host,
             "extensionCreateWindow",
-            json!({ "request": "c2", "tabs": [], "urls": [], "focused": true, "profile": "@", "incognito": true }),
+            json!({ "request": "c2", "tabs": [], "urls": [], "focused": true, "state": "maximized", "bounds": { "x": 5, "width": 900 }, "profile": "@", "incognito": true }),
         );
         send(
             &host,
@@ -4389,8 +4396,12 @@ mod tests {
                     tabs: Vec::new(),
                     urls: vec!["https://x.test/".into()],
                     focused: false,
-                    state: crate::commands::ExtensionWindowState::Maximized,
+                    state: crate::commands::ExtensionWindowState::Normal,
                     popup: true,
+                    place: Some(crate::commands::WindowPlace {
+                        bounds: Rect::new(-20.0, 200.0, 420.0, 360.0),
+                        display: Some(65537),
+                    }),
                     profile: Some(profile),
                     incognito: false,
                 },
@@ -4399,8 +4410,9 @@ mod tests {
                     tabs: Vec::new(),
                     urls: Vec::new(),
                     focused: true,
-                    state: crate::commands::ExtensionWindowState::Normal,
+                    state: crate::commands::ExtensionWindowState::Maximized,
                     popup: false,
+                    place: None,
                     profile: Some(profile),
                     incognito: true,
                 },
@@ -4477,6 +4489,7 @@ mod tests {
                     done: Vec::new(),
                     active: Some(tab),
                     pinned: 0,
+                    size: None,
                 },
             )
             .unwrap();
@@ -5534,6 +5547,31 @@ mod tests {
         );
         send(&host, "bridge", Value::String("not an object".into()));
         assert!(events.drain().is_empty());
+    }
+
+    #[test]
+    fn an_offered_tab_counts_as_opened_by_a_person_only_when_the_engine_says_so() {
+        let (engine, host, _, _) = desktop();
+        let events = engine.subscribe();
+        for (told, opened) in [
+            (json!(true), true),
+            (json!(false), false),
+            (json!(null), false),
+        ] {
+            events.drain();
+            let offer = json!({
+                "adopt": "offered:32", "url": "", "foreground": true, "window": false,
+                "profile": "", "opener": "", "parent": "0", "userGesture": told
+            });
+            send(&host, "tab.opened", offer);
+            let gestures: Vec<bool> = (events.drain().into_iter())
+                .filter_map(|event| match event {
+                    EngineEvent::TabOffered { offer } => Some(offer.user_gesture),
+                    _ => None,
+                })
+                .collect();
+            assert_eq!(gestures, [opened], "{told}");
+        }
     }
 
     #[test]

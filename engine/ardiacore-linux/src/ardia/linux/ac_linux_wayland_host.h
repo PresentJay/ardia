@@ -26,10 +26,12 @@ struct WaylandHooks {
   void (*page_focused)(void* page_surface) = nullptr;
   void (*page_gone)(void* page_surface) = nullptr;
   void (*page_committed)(void* page_surface, uint64_t seq) = nullptr;
+  void (*pointer_lock)(void* page_surface, bool locked) = nullptr;
 };
 
 bool IsRunningOnWayland();
 void* EngineWaylandDisplay();
+gfx::Size WaylandSizeInDip(const gfx::Size& logical_size);
 std::optional<WaylandHostWindow> WaylandHostFromSurface(
     const ArdiaEngineWindowSurface* surface);
 void RememberWaylandHost(uint64_t handle, const WaylandHostWindow& host);
@@ -52,7 +54,8 @@ bool PlaceWaylandPage(BrowserWindowInterface* browser,
                       uint64_t parent,
                       const gfx::Rect& frame,
                       const gfx::Rect& clip_in_frame,
-                      uint64_t seq);
+                      uint64_t seq,
+                      bool shown_now);
 void RoundWaylandPage(BrowserWindowInterface* browser,
                       const gfx::RoundedCornersF& corners,
                       const gfx::Size& frame,
@@ -65,7 +68,8 @@ bool PlaceWaylandNative(gfx::NativeWindow native,
                         uint64_t parent,
                         const gfx::Rect& frame,
                         const gfx::Rect& clip_in_frame,
-                        uint64_t seq);
+                        uint64_t seq,
+                        bool shown_now);
 void SetWaylandNativeKeyboard(gfx::NativeWindow native, bool wanted);
 void DetachWaylandNative(gfx::NativeWindow native);
 void HideWaylandPage(BrowserWindowInterface* browser, bool detach);

@@ -206,6 +206,13 @@ impl TestAppContext {
         }
     }
 
+    #[allow(missing_docs)]
+    pub fn application_handle(&self) -> crate::ApplicationHandle {
+        crate::ApplicationHandle {
+            app: self.app.clone(),
+        }
+    }
+
     /// Disables accessibility for subsequently created test windows.
     pub fn disable_accessibility(&mut self) {
         self.update(|cx| cx.accessibility_force_disabled = true);
@@ -404,6 +411,11 @@ impl TestAppContext {
     #[allow(missing_docs)]
     pub fn simulate_clipboard_refusing_writes(&self, refuses: bool) {
         self.test_platform.clipboard_refuses.set(refuses);
+    }
+
+    #[allow(missing_docs)]
+    pub fn simulate_refused_windows(&self, count: usize) {
+        self.test_platform.windows_to_refuse.set(count);
     }
 
     /// Simulates reading from the platform clipboard.

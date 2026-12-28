@@ -41,12 +41,20 @@ pub struct RetiringPage {
     pub above: bool,
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Opening {
+    #[default]
+    Restored,
+    New,
+    ExactPlace(Option<gpui::DisplayId>),
+}
+
 #[derive(Clone, Debug, Default)]
 pub struct OpenWindowTarget {
     pub window_id: WindowId,
     pub host_window: Option<ExternalWindowHandle>,
     pub background: bool,
-    pub first_opening: bool,
+    pub opening: Opening,
     pub from_link: bool,
 }
 
@@ -299,6 +307,9 @@ pub trait UiHost: crate::primitives::favicon::SiteIcons + Send + Sync + 'static 
         false
     }
     fn extension_command(&self, _command: ExtensionCommand) {}
+    fn run_extension_shortcut(&self, _tab: &TabId, _key: gpui::NativeKey) -> bool {
+        false
+    }
     fn open_little_ardia_in_main(&self, window_id: WindowId);
     fn open_utility_window(&self, kind: UtilityWindowKind);
     fn open_onboarding_picker(&self);
@@ -1032,8 +1043,16 @@ pub trait UiHost: crate::primitives::favicon::SiteIcons + Send + Sync + 'static 
         false
     }
 
-    fn switcher_keys_held(&self, _binding: ardia_state::shortcuts::Modifiers) -> bool {
+    fn switcher_keys_held(
+        &self,
+        _binding: ardia_state::shortcuts::Modifiers,
+        _live: gpui::Modifiers,
+    ) -> bool {
         true
+    }
+
+    fn switcher_keys_queued(&self) -> bool {
+        false
     }
 
     fn video_tour(&self) -> bool {
@@ -1364,9 +1383,12 @@ pub trait UiHost: crate::primitives::favicon::SiteIcons + Send + Sync + 'static 
         Vec::new()
     }
 
-    fn relink_programs(&self, plugin: &str) -> Result<(), String> {
+    fn relink_programs(
+        &self,
+        plugin: &str,
+    ) -> Option<futures::channel::oneshot::Receiver<Result<(), String>>> {
         let _ = plugin;
-        Err("This plugin has no programs.".to_owned())
+        None
     }
 
     fn download_settings(&self, profile: &ProfileId) -> Option<DownloadSettings> {
