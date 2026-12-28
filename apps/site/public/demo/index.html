@@ -333,7 +333,7 @@
       });
 
       const markReady = () => {
-        if (reportedReady) return;
+        if (reportedReady || (embedded && reportedError)) return;
         reportedReady = true;
         clearTimeout(readyTimer);
         document.body.inert = false;
@@ -348,7 +348,6 @@
         if (reportedReady || reportedError) return;
         reportedError = true;
         clearTimeout(readyTimer);
-        document.body.inert = false;
         status.textContent = "Failed to start: " + message;
         notifyParent({ type: "ardia-demo:error", message });
       };

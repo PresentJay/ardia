@@ -69,7 +69,7 @@ test("a click waiting on the demo outlasts the demo's own time limit", () => {
   assert.match(script, /addEventListener\("load", \(\) => \{\s*onLoad\(\);\s*setTimeout\([^;]*STILL_LIMIT_MS\);/);
 });
 
-test("an embedded demo cannot take focus before it starts and becomes interactive when it settles", () => {
+test("an embedded demo becomes interactive only if it is ready before an error", () => {
   const { html } = readDemoSpec();
   const setup = html.match(/const params = new URLSearchParams.*?(?=      const frame =)/s)?.[0];
   const settlement = html.match(/const markReady = .*?(?=      const markEngaged =)/s)?.[0];
@@ -77,6 +77,7 @@ test("an embedded demo cannot take focus before it starts and becomes interactiv
 
   const start = (search: string) => {
     const body = { inert: false };
+    const reports: string[] = [];
     const settle = runInNewContext(`(() => {
       ${setup}
       let reportedReady = false, reportedError = false;
@@ -87,18 +88,25 @@ test("an embedded demo cannot take focus before it starts and becomes interactiv
       URLSearchParams, location: { search }, document: { body, documentElement: { classList: { add() {} } } },
       window: {}, performance: { now: () => 0 }, started: 0, status: {},
       loading: { classList: { add() {} } },
-      clearTimeout() {}, setTimeout() {}, reportLayout() {}, notifyParent() {},
+      clearTimeout() {}, setTimeout() {},
+      reportLayout: () => reports.push("ready"),
+      notifyParent: () => reports.push("error"),
     });
-    return { body, ...settle };
+    return { body, reports, ...settle };
   };
 
   const loaded = start("?embed");
   assert.equal(loaded.body.inert, true);
   loaded.markReady();
   assert.equal(loaded.body.inert, false);
+  loaded.markError("Unexpected error");
+  assert.deepEqual(loaded.reports, ["ready"]);
   const failed = start("?embed");
   failed.markError("Demo could not start");
-  assert.equal(failed.body.inert, false);
+  assert.equal(failed.body.inert, true);
+  failed.markReady();
+  assert.equal(failed.body.inert, true);
+  assert.deepEqual(failed.reports, ["error"]);
   for (const search of ["", "?embed=0"]) assert.equal(start(search).body.inert, false);
 });
 
