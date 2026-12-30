@@ -71,43 +71,47 @@ test("a click waiting on the demo outlasts the demo's own time limit", () => {
 
 test("an embedded demo becomes interactive only if it is ready before an error", () => {
   const { html } = readDemoSpec();
-  const setup = html.match(/const params = new URLSearchParams.*?(?=      const frame =)/s)?.[0];
-  const settlement = html.match(/const markReady = .*?(?=      const markEngaged =)/s)?.[0];
+  const setup = html.match(/const params = new URLSearchParams.*?(?=const frame =)/s)?.[0];
+  const settlement = html.match(/const notifyParent = .*?(?=const markEngaged =)/s)?.[0];
   assert.ok(setup && settlement);
 
   const start = (search: string) => {
     const body = { inert: false };
     const reports: string[] = [];
+    const parent = { postMessage: ({ type }: { type: string }) => reports.push(type) };
     const settle = runInNewContext(`(() => {
       ${setup}
-      let reportedReady = false, reportedError = false;
-      const readyTimer = 0;
       ${settlement}
-      return { markReady, markError };
+      return { ready: markReady, error: () => markError("Timed out") };
     })()`, {
       URLSearchParams, location: { search }, document: { body, documentElement: { classList: { add() {} } } },
-      window: {}, performance: { now: () => 0 }, started: 0, status: {},
+      window: { parent }, frame: { querySelector: () => null }, performance: { now: () => 0 }, started: 0, status: {},
       loading: { classList: { add() {} } },
       clearTimeout() {}, setTimeout() {},
-      reportLayout: () => reports.push("ready"),
-      notifyParent: () => reports.push("error"),
     });
-    return { body, reports, ...settle };
+    return { body, reports, settle };
   };
 
-  const loaded = start("?embed");
-  assert.equal(loaded.body.inert, true);
-  loaded.markReady();
-  assert.equal(loaded.body.inert, false);
-  loaded.markError("Unexpected error");
-  assert.deepEqual(loaded.reports, ["ready"]);
-  const failed = start("?embed");
-  failed.markError("Demo could not start");
-  assert.equal(failed.body.inert, true);
-  failed.markReady();
-  assert.equal(failed.body.inert, true);
-  assert.deepEqual(failed.reports, ["error"]);
-  for (const search of ["", "?embed=0"]) assert.equal(start(search).body.inert, false);
+  for (const first of ["ready", "error"]) {
+    for (const next of ["ready", "error"]) {
+      const { body, reports, settle } = start("?embed&address=sidebar&story");
+      assert.equal(body.inert, true);
+      settle[first]();
+      assert.equal(body.inert, first === "error");
+      settle[next]();
+      assert.equal(body.inert, first === "error");
+      assert.deepEqual(reports, [`ardia-demo:${first}`]);
+    }
+  }
+  for (const search of ["", "?embed=0"]) {
+    const { body, settle, reports } = start(search);
+    assert.equal(body.inert, false);
+    settle.error();
+    assert.equal(body.inert, false);
+    settle.ready();
+    assert.equal(body.inert, false);
+    assert.deepEqual(reports, ["ardia-demo:error", "ardia-demo:ready"]);
+  }
 });
 
 function clickLight(light: string, { embedded = false, canGoBack = false, navigationApi = true } = {}) {
